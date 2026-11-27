@@ -1,0 +1,10 @@
+{
+  "apiVersion": 1,
+  "id": "cyrene-totp",
+  "name": "动态验证码",
+  "version": "1.0.0",
+  "description": "本机保存 TOTP 条目，面板里看实时验证码和倒计时；secret 用系统加密保管，支持粘贴链接与截图扫码",
+  "author": "bestlike093",
+  "entry": "index.cjs",
+  "defaultEnabled": false
+}

@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>动态验证码</title>
+<style>
+  :root {
+    --pink: #f8bBD0;
+    --pink-strong: #ec6d9c;
+    --ink: #3a3338;
+    --muted: #8b8189;
+    --line: #f0dbe4;
+    --bg: #fff9fc;
+    --card: #ffffff;
+    --danger: #c2415f;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 18px 18px 28px;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.5 "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+  }
+  header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  h1 { margin: 0; font-size: 20px; letter-spacing: 0.5px; }
+  h2 { margin: 0 0 8px; font-size: 14px; color: var(--muted); font-weight: 600; }
+  .hint { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
+  .hint.error { color: var(--danger); }
+  main { display: flex; flex-direction: column; gap: 18px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+
+  #list { display: flex; flex-direction: column; gap: 10px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 14px 16px 12px;
+    box-shadow: 0 2px 10px rgba(236, 109, 156, 0.06);
+  }
+  .meta { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .issuer { font-weight: 700; font-size: 15px; }
+  .account { color: var(--muted); font-size: 12px; word-break: break-all; }
+  .code {
+    font: 700 30px/1.2 "Consolas", "SFMono-Regular", monospace;
+    letter-spacing: 4px;
+    color: var(--pink-strong);
+    margin: 6px 0 8px;
+  }
+  .bar { height: 4px; background: #f7e3eb; border-radius: 999px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: linear-gradient(90deg, #f6a4c3, #ec6d9c); transition: width 0.9s linear; }
+  .foot { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+  .remain { color: var(--muted); font-size: 12px; margin-right: auto; }
+  .empty { color: var(--muted); font-size: 13px; padding: 10px 2px; }
+  .empty.error { color: var(--danger); }
+
+  button {
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--ink);
+    border-radius: 10px;
+    padding: 6px 12px;
+    font: inherit;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--pink); }
+  button.primary { background: var(--pink-strong); border-color: var(--pink-strong); color: #fff; }
+  button.ghost { color: var(--pink-strong); }
+  button.danger { color: var(--danger); }
+  button:disabled { opacity: 0.5; cursor: default; }
+
+  .panel {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 14px;
+  }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .tab { flex: 1; font-size: 13px; }
+  .tab.active { background: #fdeaf2; border-color: var(--pink); color: var(--pink-strong); font-weight: 600; }
+  .pane { display: flex; flex-direction: column; gap: 8px; }
+  .hidden { display: none !important; }
+  textarea, input, select {
+    width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 8px 10px;
+    font: inherit;
+    color: var(--ink);
+    background: #fffdfe;
+  }
+  textarea { min-height: 62px; resize: vertical; font-family: "Consolas", monospace; font-size: 12px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > * { flex: 1; }
+  .preview { max-width: 100%; max-height: 180px; border-radius: 10px; border: 1px solid var(--line); object-fit: contain; align-self: flex-start; }
+  .divider { height: 1px; background: var(--line); margin: 12px 0; }
+
+  #auditList { display: flex; flex-direction: column; gap: 6px; }
+  #auditList li { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; }
+  #auditList .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(12px);
+    background: #3a3338; color: #fff; padding: 8px 16px; border-radius: 999px;
+    font-size: 13px; opacity: 0; pointer-events: none; transition: 0.2s ease;
+    max-width: 80%; text-align: center;
+  }
+  .toast.show { opacity: 0.94; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>动态验证码</h1>
+    <p id="encState" class="hint">正在检查存储状态…</p>
+  </div>
+  <button id="refreshBtn" class="ghost">刷新</button>
+</header>
+
+<main>
+  <section>
+    <ul id="list"><li class="empty">加载中…</li></ul>
+  </section>
+
+  <section class="panel">
+    <div class="tabs">
+      <button class="tab active" data-tab="uri">粘贴链接</button>
+      <button class="tab" data-tab="manual">手动输入</button>
+      <button class="tab" data-tab="scan">截图识别</button>
+    </div>
+
+    <div class="pane" id="pane-uri">
+      <textarea id="uri" placeholder="otpauth://totp/GitHub:you@example.com?secret=XXXX&issuer=GitHub"></textarea>
+      <button id="addUri" class="primary">添加</button>
+    </div>
+
+    <div class="pane hidden" id="pane-manual">
+      <input id="mIssuer" placeholder="服务名，例如 GitHub">
+      <input id="mAccount" placeholder="账号，例如 you@example.com">
+      <input id="mSecret" placeholder="secret（Base32，可带空格）">
+      <div class="row">
+        <select id="mAlgorithm">
+          <option value="sha1">SHA1</option>
+          <option value="sha256">SHA256</option>
+          <option value="sha512">SHA512</option>
+        </select>
+        <select id="mDigits">
+          <option value="6">6 位</option>
+          <option value="8">8 位</option>
+        </select>
+        <input id="mPeriod" type="number" min="10" max="300" value="30" title="周期（秒）">
+      </div>
+      <button id="addManual" class="primary">添加</button>
+    </div>
+
+    <div class="pane hidden" id="pane-scan">
+      <div class="row">
+        <button id="pickImage" class="ghost">选择图片</button>
+        <button id="clipImage" class="ghost">从剪贴板</button>
+      </div>
+      <img id="preview" class="preview hidden" alt="">
+      <p id="scanMsg" class="hint">截一张包含二维码的图，识别后会自动添加。</p>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>备份与迁移</h2>
+    <p class="hint">导出文件用你设置的密码加密，换设备时选这个文件加密码就能导入。</p>
+    <div class="divider"></div>
+    <div class="pane">
+      <input id="exportPass" type="password" placeholder="导出密码（至少 8 位）">
+      <input id="exportPass2" type="password" placeholder="再输一次">
+      <button id="exportBtn" class="primary">导出加密备份</button>
+    </div>
+    <div class="divider"></div>
+    <div class="pane">
+      <input id="importPass" type="password" placeholder="导入密码">
+      <button id="importBtn" class="ghost">选择备份文件并导入</button>
+    </div>
+    <p id="backupMsg" class="hint"></p>
+  </section>
+
+  <section class="panel">
+    <h2>最近取码</h2>
+    <ul id="auditList"><li class="empty">还没有记录</li></ul>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script src="jsQR.js"></script>
+<script>
+  const { ipcRenderer } = require("electron");
+  const CH = (c) => "plugin:cyrene-totp:" + c;
+
+  const $ = (id) => document.getElementById(id);
+  let toastTimer = null;
+  let refreshing = false;
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[c]));
+  }
+
+  function toast(msg) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+  }
+
+  function fmtTime(ms) {
+    if (!ms) return "—";
+    const d = new Date(ms);
+    const pad = (n) => String(n).padStart(2, "0");
+    return pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+
+  async function refresh() {
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      const st = await ipcRenderer.invoke(CH("state"));
+      if (!st.ok) {
+        $("encState").textContent = "本地库读取失败";
+        $("encState").classList.add("error");
+        $("list").innerHTML = '<li class="empty error">' + esc(st.error || "未知错误") + '</li>';
+        return;
+      }
+      $("encState").classList.remove("error");
+      $("encState").textContent = st.canEncrypt
+        ? "secret 用系统加密保管，不会以明文落盘"
+        : "当前环境不支持系统加密，暂时无法保存条目";
+      renderList(st.entries || []);
+    } catch (e) {
+      /* 面板关掉时不弹错 */
+    } finally {
+      refreshing = false;
+    }
+  }
+
+  function renderList(entries) {
+    const ul = $("list");
+    if (!entries.length) {
+      ul.innerHTML = '<li class="empty">还没有条目，下面添加一个吧</li>';
+      return;
+    }
+    ul.innerHTML = entries.map((e) => {
+      const width = Math.max(0, Math.min(100, Math.round((1 - e.progress) * 100)));
+      return (
+        '<li class="card">' +
+          '<div class="meta"><span class="issuer">' + esc(e.issuer) + '</span>' +
+          '<span class="account">' + esc(e.account) + '</span></div>' +
+          '<div class="code">' + esc(e.formatted) + '</div>' +
+          '<div class="bar"><i style="width:' + width + '%"></i></div>' +
+          '<div class="foot">' +
+            '<span class="remain">剩余 ' + e.remaining + ' 秒 · ' +
+              String(e.algorithm || "sha1").toUpperCase() + " / " + e.digits + ' 位</span>' +
+            '<button class="ghost" data-copy="' + esc(e.formatted) + '">复制</button>' +
+            '<button class="danger" data-del="' + esc(e.id) + '">删除</button>' +
+          '</div>' +
+        '</li>'
+      );
+    }).join("");
+  }
+
+  async function refreshAudit() {
+    try {
+      const list = await ipcRenderer.invoke(CH("audit"));
+      const ul = $("auditList");
+      if (!list.length) {
+        ul.innerHTML = '<li class="empty">还没有记录</li>';
+        return;
+      }
+      ul.innerHTML = list.slice(0, 6).map((a) =>
+        '<li><span class="who">' + esc(a.issuer) + ' / ' + esc(a.account) + '</span>' +
+        '<span class="hint">' + fmtTime(a.at) + ' · ' + (a.source === "tool" ? "Agent" : "面板") + '</span></li>'
+      ).join("");
+    } catch (e) {
+      /* 忽略 */
+    }
+  }
+
+  /* ---------- 添加 ---------- */
+
+  async function add(payload) {
+    try {
+      const r = await ipcRenderer.invoke(CH("add"), payload);
+      toast(r.message || (r.ok ? "已添加" : "添加失败"));
+      if (r.ok) {
+        refresh();
+        refreshAudit();
+      }
+      return r;
+    } catch (e) {
+      toast(String(e && e.message ? e.message : e));
+      return { ok: false };
+    }
+  }
+
+  $("addUri").addEventListener("click", () => {
+    const uri = $("uri").value.trim();
+    if (!uri) return toast("先粘贴 otpauth 链接");
+    add({ uri }).then((r) => { if (r.ok) $("uri").value = ""; });
+  });
+
+  $("addManual").addEventListener("click", () => {
+    const payload = {
+      issuer: $("mIssuer").value.trim(),
+      account: $("mAccount").value.trim(),
+      secret: $("mSecret").value.trim(),
+      algorithm: $("mAlgorithm").value,
+      digits: Number($("mDigits").value),
+      period: Number($("mPeriod").value) || 30,
+    };
+    if (!payload.account) return toast("账号不能为空");
+    if (!payload.secret) return toast("secret 不能为空");
+    add(payload).then((r) => {
+      if (r.ok) {
+        $("mSecret").value = "";
+        $("mAccount").value = "";
+      }
+    });
+  });
+
+  /* ---------- 截图识别 ---------- */
+
+  async function decodeQr(dataUrl) {
+    const img = new Image();
+    img.src = dataUrl;
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    if (typeof window.jsQR !== "function") throw new Error("扫码库没加载，用粘贴链接也行");
+    const result = window.jsQR(data.data, data.width, data.height);
+    if (!result || !result.data) throw new Error("没识别出二维码，换一张清晰点的截图试试");
+    return result.data;
+  }
+
+  async function handleImage(dataUrl) {
+    $("preview").src = dataUrl;
+    $("preview").classList.remove("hidden");
+    $("scanMsg").textContent = "正在识别…";
+    try {
+      const text = await decodeQr(dataUrl);
+      $("scanMsg").textContent = "识别到：" + text.slice(0, 90);
+      if (!/^otpauth:\/\//i.test(text)) {
+        toast("二维码内容不是 otpauth 链接");
+        return;
+      }
+      const r = await add({ uri: text });
+      if (r.ok) $("scanMsg").textContent = "已添加";
+    } catch (e) {
+      $("scanMsg").textContent = String(e && e.message ? e.message : e);
+    }
+  }
+
+  $("pickImage").addEventListener("click", async () => {
+    const r = await ipcRenderer.invoke(CH("pickImage"));
+    if (!r.ok) {
+      if (r.message !== "已取消") toast(r.message);
+      return;
+    }
+    handleImage(r.dataUrl);
+  });
+
+  $("clipImage").addEventListener("click", async () => {
+    const r = await ipcRenderer.invoke(CH("clipboardImage"));
+    if (!r.ok) return toast(r.message);
+    handleImage(r.dataUrl);
+  });
+
+  /* ---------- 列表操作：复制走主进程 ---------- */
+
+  document.addEventListener("click", async (ev) => {
+    const copyBtn = ev.target.closest("[data-copy]");
+    if (copyBtn) {
+      const text = String(copyBtn.getAttribute("data-copy") || "").replace(/\s/g, "");
+      if (!text) return;
+      try {
+        const r = await ipcRenderer.invoke(CH("copy"), { text });
+        toast(r.ok ? "已复制" : (r.message || "复制失败"));
+      } catch (e) {
+        toast("复制失败：" + String(e && e.message ? e.message : e));
+      }
+      return;
+    }
+
+    const delBtn = ev.target.closest("[data-del]");
+    if (delBtn) {
+      const id = delBtn.getAttribute("data-del");
+      if (!confirm("确定删除这个条目？删除后无法恢复。")) return;
+      const r = await ipcRenderer.invoke(CH("remove"), { id });
+      toast(r.message || (r.ok ? "已删除" : "删除失败"));
+      if (r.ok) refresh();
+    }
+  });
+
+  /* ---------- 备份与迁移 ---------- */
+
+  $("exportBtn").addEventListener("click", async () => {
+    const p1 = $("exportPass").value;
+    const p2 = $("exportPass2").value;
+    if (p1.length < 8) return toast("导出密码至少 8 位");
+    if (p1 !== p2) return toast("两次密码不一致");
+
+    $("exportBtn").disabled = true;
+    try {
+      const r = await ipcRenderer.invoke(CH("exportFile"), { password: p1 });
+      $("backupMsg").textContent = r.ok && r.path ? r.message + "：" + r.path : r.message;
+      $("backupMsg").classList.toggle("error", !r.ok);
+      if (r.ok) {
+        $("exportPass").value = "";
+        $("exportPass2").value = "";
+      }
+      toast(r.ok ? "导出完成" : r.message);
+    } finally {
+      $("exportBtn").disabled = false;
+    }
+  });
+
+  $("importBtn").addEventListener("click", async () => {
+    const pass = $("importPass").value;
+    if (!pass) return toast("先输入导入密码");
+
+    $("importBtn").disabled = true;
+    try {
+      const r = await ipcRenderer.invoke(CH("importFile"), { password: pass });
+      $("backupMsg").textContent = r.message;
+      $("backupMsg").classList.toggle("error", !r.ok);
+      toast(r.ok ? "导入完成" : r.message);
+      if (r.ok) {
+        $("importPass").value = "";
+        refresh();
+      }
+    } finally {
+      $("importBtn").disabled = false;
+    }
+  });
+
+  /* ---------- tab ---------- */
+
+  document.querySelectorAll(".tab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      ["uri", "manual", "scan"].forEach((name) => {
+        $("pane-" + name).classList.toggle("hidden", name !== btn.getAttribute("data-tab"));
+      });
+    });
+  });
+
+  $("refreshBtn").addEventListener("click", () => {
+    refresh();
+    refreshAudit();
+  });
+
+  refresh();
+  refreshAudit();
+  setInterval(refresh, 1000);
+  setInterval(refreshAudit, 10000);
+</script>
+</body>
+</html>
